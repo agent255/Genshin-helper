@@ -51,15 +51,15 @@ use gh_net::pin_guide::{
     hoyolab_lang_tag,
 };
 use gh_net::sync_server::{HOTKEY_ACTIONS, SyncServer};
-use gh_win32::audio::AudioFeedback;
-use gh_win32::capture::WindowFinder;
-use gh_win32::game_settings::UipiStatus;
-use gh_win32::gamepad::GamepadManager;
-use gh_win32::hotkey::UnifiedHotkeyManager;
-use gh_win32::hotkey_conflicts::HotkeyConflictAdvisor;
-use gh_win32::locale::Win32LocaleProvider;
-use gh_win32::switcher::WindowSwitcher;
-use gh_win32::tray::{SystemTrayApp, TrayState};
+use gh_platform::audio::AudioFeedback;
+use gh_platform::capture::WindowFinder;
+use gh_platform::game_settings::UipiStatus;
+use gh_platform::gamepad::GamepadManager;
+use gh_platform::hotkey::UnifiedHotkeyManager;
+use gh_platform::hotkey_conflicts::HotkeyConflictAdvisor;
+use gh_platform::locale::Win32LocaleProvider;
+use gh_platform::switcher::WindowSwitcher;
+use gh_platform::tray::{SystemTrayApp, TrayState};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -3101,7 +3101,7 @@ impl AppState {
 
         json!({
             "uptime_sec": self.start_instant.elapsed().as_secs(),
-            "elevated_self": gh_win32::game_settings::is_process_elevated(),
+            "elevated_self": gh_platform::game_settings::is_process_elevated(),
             "engine_active": self.engine_active.load(Ordering::Acquire),
             "game_hwnd": game_hwnd,
             "uipi_status": uipi_val,

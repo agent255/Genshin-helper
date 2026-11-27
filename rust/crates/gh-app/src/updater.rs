@@ -45,8 +45,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::watch;
+#[cfg(windows)]
 use windows::Win32::UI::Shell::ShellExecuteW;
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+#[cfg(windows)]
 use windows::core::{PCWSTR, w};
 
 /// Maximum automatic install retries per target version before requiring manual action.
@@ -791,7 +794,7 @@ fn spawn_verified_installer_exe(
 
     let cwd = system32_dir();
     let args_list = build_inno_update_arg_list(lang, trigger);
-    if gh_win32::game_settings::is_process_elevated() {
+    if gh_platform::game_settings::is_process_elevated() {
         let mut child = Command::new(&verified.path)
             .args(args_list)
             .current_dir(&cwd)
@@ -806,58 +809,77 @@ fn spawn_verified_installer_exe(
         return Ok(());
     }
 
-    let args = args_list.join(" ");
-    let path_str = verified.path.to_string_lossy();
-    let exe_w: Vec<u16> = path_str.encode_utf16().chain(std::iter::once(0)).collect();
-    let args_w: Vec<u16> = args.encode_utf16().chain(std::iter::once(0)).collect();
-    let cwd_w: Vec<u16> = cwd
-        .to_string_lossy()
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
+    #[cfg(windows)]
+    {
+        let args = args_list.join(" ");
+        let path_str = verified.path.to_string_lossy();
+        let exe_w: Vec<u16> = path_str.encode_utf16().chain(std::iter::once(0)).collect();
+        let args_w: Vec<u16> = args.encode_utf16().chain(std::iter::once(0)).collect();
+        let cwd_w: Vec<u16> = cwd
+            .to_string_lossy()
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
 
-    // SAFETY: All wide strings are NUL-terminated for the duration of `ShellExecuteW`, and
-    // `locked` remains open across UAC elevation so `%LOCALAPPDATA%\updates` cannot be swapped mid-prompt.
-    let res = unsafe {
-        ShellExecuteW(
-            None,
-            w!("runas"),
-            PCWSTR(exe_w.as_ptr()),
-            PCWSTR(args_w.as_ptr()),
-            PCWSTR(cwd_w.as_ptr()),
-            SW_SHOWNORMAL,
-        )
-    };
-    drop(locked);
-    if (res.0 as isize) <= 32 {
-        return Err(format!(
-            "Windows declined or failed to start installer (ShellExecute code {})",
-            res.0 as isize
-        ));
+        // SAFETY: All wide strings are NUL-terminated for the duration of `ShellExecuteW`, and
+        // `locked` remains open across UAC elevation so `%LOCALAPPDATA%\updates` cannot be swapped mid-prompt.
+        let res = unsafe {
+            ShellExecuteW(
+                None,
+                w!("runas"),
+                PCWSTR(exe_w.as_ptr()),
+                PCWSTR(args_w.as_ptr()),
+                PCWSTR(cwd_w.as_ptr()),
+                SW_SHOWNORMAL,
+            )
+        };
+        drop(locked);
+        if (res.0 as isize) <= 32 {
+            return Err(format!(
+                "Windows declined or failed to start installer (ShellExecute code {})",
+                res.0 as isize
+            ));
+        }
+        Ok(())
     }
-    Ok(())
+    #[cfg(not(windows))]
+    {
+        let _ = (args_list, verified, cwd, locked);
+        Err("In-app Windows Inno Setup installer is not supported on Linux".to_owned())
+    }
 }
 
 fn open_https_url_in_browser(url: &str, repo: &str) -> Result<(), String> {
     if !is_allowed_release_page_url_for_repo(url, repo, false) {
         return Err(format!("refused to open untrusted GitHub release URL: {url}"));
     }
-    let wide: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
-    // SAFETY: `wide` is NUL-terminated for the duration of `ShellExecuteW`.
-    let res = unsafe {
-        ShellExecuteW(
-            None,
-            w!("open"),
-            PCWSTR(wide.as_ptr()),
-            None,
-            None,
-            SW_SHOWNORMAL,
-        )
-    };
-    if (res.0 as isize) <= 32 {
-        return Err(format!("failed to open browser URL (code {})", res.0 as isize));
+    #[cfg(windows)]
+    {
+        let wide: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
+        // SAFETY: `wide` is NUL-terminated for the duration of `ShellExecuteW`.
+        let res = unsafe {
+            ShellExecuteW(
+                None,
+                w!("open"),
+                PCWSTR(wide.as_ptr()),
+                None,
+                None,
+                SW_SHOWNORMAL,
+            )
+        };
+        if (res.0 as isize) <= 32 {
+            return Err(format!("failed to open browser URL (code {})", res.0 as isize));
+        }
+        Ok(())
     }
-    Ok(())
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(url)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("failed to open browser URL: {e}"))
+    }
 }
 
 impl AppState {
@@ -909,7 +931,7 @@ impl AppState {
         let allow_exit_install = should_allow_install_on_exit(
             no_tray,
             self.paths.mode,
-            gh_win32::game_settings::is_process_elevated(),
+            gh_platform::game_settings::is_process_elevated(),
         );
         self.updater.set_allow_install_on_exit(allow_exit_install);
 
@@ -1815,7 +1837,7 @@ impl AppState {
     pub fn apply_pending_update_on_exit(&self, dry_run: bool) -> bool {
         if !dry_run
             && (!self.updater.allows_install_on_exit()
-                || !gh_win32::game_settings::is_process_elevated())
+                || !gh_platform::game_settings::is_process_elevated())
         {
             return false;
         }
