@@ -23,18 +23,16 @@ const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 const FILE_SHARE_READ_ONLY: u32 = 0x0000_0001;
 
 /// Returns `true` if `meta` describes a symlink or Windows NTFS reparse point (junction/mount).
+#[cfg(windows)]
 pub fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
-    if meta.file_type().is_symlink() {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
-            return true;
-        }
-    }
-    false
+    use std::os::windows::fs::MetadataExt;
+    meta.file_type().is_symlink() || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+}
+
+/// Returns `true` if `meta` describes a symlink.
+#[cfg(not(windows))]
+pub fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
+    meta.file_type().is_symlink()
 }
 
 /// Checks every existing path component (excluding filesystem roots) for symlinks or reparse points.
