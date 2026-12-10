@@ -3092,7 +3092,7 @@ impl AppState {
         let hook_health =
             serde_json::to_value(self.hotkey_mgr.health_snapshot()).unwrap_or(Value::Null);
         let process_resources =
-            serde_json::to_value(gh_win32::sys_info::collect_process_resources())
+            serde_json::to_value(gh_platform::sys_info::collect_process_resources())
                 .unwrap_or(Value::Null);
         let tracking_perf = self
             .diag_perf

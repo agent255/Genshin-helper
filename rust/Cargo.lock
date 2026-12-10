@@ -949,7 +949,7 @@ dependencies = [
 
 [[package]]
 name = "gh-linux"
-version = "5.8.5"
+version = "5.9.0"
 dependencies = [
  "evdev",
  "gh-core",
@@ -958,7 +958,6 @@ dependencies = [
  "rodio",
  "serde",
  "serde_json",
- "tokio",
  "tracing",
  "wayland-client",
  "wayland-protocols",
@@ -985,7 +984,7 @@ dependencies = [
 
 [[package]]
 name = "gh-platform"
-version = "5.8.5"
+version = "5.9.0"
 dependencies = [
  "gh-core",
  "gh-linux",

@@ -105,6 +105,24 @@ struct ActionEntry {
 
 type ActionMap = HashMap<String, ActionEntry>;
 
+/// Non-PII health & contention snapshot for hotkey hooks (mirrors `gh_win32::hotkey::HookHealthSnapshot`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct HookHealthSnapshot {
+    pub is_running: bool,
+    pub install_os_hooks: bool,
+    pub kb_hook_active: bool,
+    pub mouse_hook_active: bool,
+    pub kb_events_seen: u64,
+    pub last_kb_event_age_ms: Option<u64>,
+    pub kb_rearm_count: u64,
+    pub kb_try_read_skips: u64,
+    pub dispatch_count: u64,
+    pub dispatch_fallback_count: u64,
+    pub suppress_triggers: bool,
+    pub active_bindings_count: usize,
+    pub lock_busy: bool,
+}
+
 pub struct UnifiedHotkeyManager {
     actions: Arc<RwLock<ActionMap>>,
     should_suppress: Arc<RwLock<Option<ShouldSuppressFn>>>,
@@ -197,6 +215,36 @@ impl UnifiedHotkeyManager {
 
     pub fn stop(&self) {
         self.close();
+    }
+
+    /// On Linux evdev listeners are not subject to Windows `LowLevelHooksTimeout` eviction.
+    pub fn rearm_kb_hook_if_stale(&self, _max_idle: std::time::Duration) -> bool {
+        false
+    }
+
+    /// Returns a non-blocking diagnostic snapshot of the hotkey manager state.
+    pub fn health_snapshot(&self) -> HookHealthSnapshot {
+        let is_running = self.running.load(Ordering::Acquire);
+        let active_bindings_count = self
+            .actions
+            .try_read()
+            .map(|m| m.values().filter(|e| e.enabled).count())
+            .unwrap_or(0);
+        HookHealthSnapshot {
+            is_running,
+            install_os_hooks: true,
+            kb_hook_active: is_running,
+            mouse_hook_active: is_running,
+            kb_events_seen: 0,
+            last_kb_event_age_ms: None,
+            kb_rearm_count: 0,
+            kb_try_read_skips: 0,
+            dispatch_count: 0,
+            dispatch_fallback_count: 0,
+            suppress_triggers: false,
+            active_bindings_count,
+            lock_busy: false,
+        }
     }
 
     pub fn get_display_name(&self, action: &str) -> String {

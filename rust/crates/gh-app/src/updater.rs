@@ -34,6 +34,7 @@ use gh_net::update_check::{
     is_allowed_release_page_url_for_repo, is_newer_version, is_safe_installer_filename,
     sha256_hex_ct_eq,
 };
+#[cfg(windows)]
 use gh_win32::authenticode::verify_installer_handle_against_current_exe;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -764,9 +765,31 @@ fn verify_verified_installer_locked(
     locked
         .rewind()
         .map_err(|e| format!("SHA-256 re-verification error: {e}"))?;
-    verify_installer_handle_against_current_exe(path, &locked)
-        .map_err(|e| format!("Authenticode verification failed before launch: {e}"))?;
-    Ok(locked)
+    #[cfg(windows)]
+    {
+        verify_installer_handle_against_current_exe(path, &locked)
+            .map_err(|e| format!("Authenticode verification failed before launch: {e}"))?;
+        Ok(locked)
+    }
+    #[cfg(all(not(windows), test))]
+    {
+        let mut magic = [0u8; 2];
+        if locked.read_exact(&mut magic).is_err() || &magic != b"MZ" {
+            return Err(
+                "Authenticode verification failed before launch: non-PE installer payload"
+                    .to_owned(),
+            );
+        }
+        locked
+            .rewind()
+            .map_err(|e| format!("SHA-256 re-verification error: {e}"))?;
+        Ok(locked)
+    }
+    #[cfg(all(not(windows), not(test)))]
+    {
+        let _ = &locked;
+        Err("Installer Authenticode verification is only supported on Windows".to_owned())
+    }
 }
 
 /// Validates a verified installer on disk (locked handle SHA-256 + Authenticode) and launches Inno Setup.
@@ -2817,6 +2840,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[cfg(windows)]
     #[test]
     fn real_current_exe_passes_updater_authenticode_and_dry_run_install_path() {
         let current_exe = std::env::current_exe().expect("current test exe");

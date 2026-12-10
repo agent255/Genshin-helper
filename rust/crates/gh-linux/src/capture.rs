@@ -464,6 +464,25 @@ impl WindowFinder {
         Self::is_foreground(hwnd)
     }
 
+    /// Returns true if the current foreground window is the game window or one of our own overlays.
+    pub fn is_foreground_game_or_own(titles: &[&str], own_hwnds: &[isize]) -> bool {
+        let Some(fg) = Self::get_foreground_window() else {
+            return false;
+        };
+        if own_hwnds.contains(&fg) {
+            return true;
+        }
+        Self::find_game_window(titles) == Some(fg)
+    }
+
+    /// Returns true if the current foreground window is an interactive map browser window.
+    pub fn is_foreground_map_browser(preferred_provider: Option<&str>) -> bool {
+        let Some(fg) = Self::get_foreground_window() else {
+            return false;
+        };
+        Self::find_browser_window_for_provider(preferred_provider, true) == Some(fg)
+    }
+
     pub fn cursor_screen_pos() -> Option<(i32, i32)> {
         get_cursor_pos()
     }

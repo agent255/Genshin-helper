@@ -70,6 +70,7 @@ struct CoreState {
     bindings: Vec<CompiledBinding>,
     recording_action: Option<String>,
     recording_started_ms: u64,
+    recording_cancelled: bool,
     recorded_combo: Option<String>,
     recorded_display: Option<String>,
     live_mask: u32,
@@ -86,6 +87,7 @@ impl CoreState {
             bindings,
             recording_action: None,
             recording_started_ms: 0,
+            recording_cancelled: false,
             recorded_combo: None,
             recorded_display: None,
             live_mask: 0,
@@ -175,6 +177,7 @@ impl GamepadManager {
             .map_err(|_| "Gamepad state lock poisoned".to_string())?;
         core.recording_action = Some(action.to_owned());
         core.recording_started_ms = now_ms;
+        core.recording_cancelled = false;
         core.recorded_combo = None;
         core.recorded_display = None;
         Ok(())
@@ -182,6 +185,7 @@ impl GamepadManager {
 
     pub fn cancel_recording(&self) {
         if let Ok(mut core) = self.core.lock() {
+            core.recording_cancelled = true;
             core.recording_action = None;
             core.recorded_combo = None;
             core.recorded_display = None;
@@ -208,6 +212,17 @@ impl GamepadManager {
                 action: core.recording_action.clone(),
                 combo: Some(combo.clone()),
                 display: core.recorded_display.clone(),
+                live_combo: None,
+                live_display: None,
+                detected_glyph_style: style.as_str().to_owned(),
+            };
+        }
+        if core.recording_cancelled {
+            return GamepadRecordStatus {
+                state: "cancelled".to_owned(),
+                action: None,
+                combo: None,
+                display: None,
                 live_combo: None,
                 live_display: None,
                 detected_glyph_style: style.as_str().to_owned(),

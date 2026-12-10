@@ -42,7 +42,7 @@ use gh_net::lan_companion::{LanCompanionConfig, LanCompanionServer};
 use gh_net::pin_guide::{HoYoLABLabelCatalog, LabelCatalogConfig, PinGuideFetcher, PinIconCache};
 use gh_net::sync_server::{HOTKEY_ACTIONS, SyncServer, SyncServerConfig};
 use gh_platform::audio::AudioFeedback;
-use gh_platform::capture::{DIB_POOL_SLOTS, ScreenCapturer, WindowFinder};
+use gh_platform::capture::{DIB_POOL_SLOTS, ScreenCapturer};
 use gh_platform::gamepad::GamepadManager;
 use gh_platform::hotkey::UnifiedHotkeyManager;
 use gh_platform::hotkey_conflicts::HotkeyConflictAdvisor;
@@ -230,7 +230,7 @@ async fn main() {
         return;
     }
 
-    let _redirection_trust_enabled = gh_win32::game_settings::enable_redirection_trust_policy();
+    let _redirection_trust_enabled = gh_platform::game_settings::enable_redirection_trust_policy();
     let paths = AppPaths::resolve();
     let config_path = args.config.clone().unwrap_or_else(|| paths.config_path.clone());
     let mut cfg = AppConfig::load_or_create(&config_path);

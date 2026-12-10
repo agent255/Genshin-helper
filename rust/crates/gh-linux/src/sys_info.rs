@@ -316,6 +316,44 @@ pub fn query_system_memory_mb() -> Option<(u64, u64)> {
     Some((total_kb? / 1024, avail_kb? / 1024))
 }
 
+/// Non-PII process handle/fd, thread, and RAM snapshot (mirrors `gh_win32::sys_info::ProcessResourceDiag`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessResourceDiag {
+    pub gdi_objects: u32,
+    pub user_objects: u32,
+    pub handle_count: u32,
+    pub thread_count: u32,
+    pub system_ram_total_mb: Option<u64>,
+    pub system_ram_avail_mb: Option<u64>,
+}
+
+pub fn collect_process_resources() -> ProcessResourceDiag {
+    let handle_count = std::fs::read_dir("/proc/self/fd")
+        .map(|it| it.count() as u32)
+        .unwrap_or(0);
+    let thread_count = std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("Threads:"))
+                .and_then(|l| l.split_whitespace().nth(1))
+                .and_then(|v| v.parse::<u32>().ok())
+        })
+        .unwrap_or(0);
+    let (system_ram_total_mb, system_ram_avail_mb) = match query_system_memory_mb() {
+        Some((t, a)) => (Some(t), Some(a)),
+        None => (None, None),
+    };
+    ProcessResourceDiag {
+        gdi_objects: 0,
+        user_objects: 0,
+        handle_count,
+        thread_count,
+        system_ram_total_mb,
+        system_ram_avail_mb,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

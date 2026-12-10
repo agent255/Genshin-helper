@@ -93,6 +93,9 @@ pub fn synthesize_wav(notes: &[ToneNote]) -> Vec<u8> {
     wav
 }
 
+/// Optional audio output sink callback for unit tests (mirrors `gh_win32::audio::AudioSink`).
+pub type AudioSink = Arc<dyn Fn(&[u8]) + Send + Sync>;
+
 /// Audio feedback player using `rodio`.
 pub struct AudioFeedback {
     shared: Arc<(Mutex<VecDeque<Vec<u8>>>, Condvar)>,
@@ -116,6 +119,14 @@ impl Default for AudioFeedback {
 
 impl AudioFeedback {
     pub fn new(enabled: bool, volume: i32) -> Self {
+        Self::spawn_with_sink(enabled, volume, None)
+    }
+
+    pub fn with_sink(enabled: bool, volume: i32, sink: AudioSink) -> Self {
+        Self::spawn_with_sink(enabled, volume, Some(sink))
+    }
+
+    fn spawn_with_sink(enabled: bool, volume: i32, sink: Option<AudioSink>) -> Self {
         let shared = Arc::new((Mutex::new(VecDeque::new()), Condvar::new()));
         let running = Arc::new(AtomicBool::new(true));
         let enabled_flag = Arc::new(AtomicBool::new(enabled));
@@ -126,7 +137,7 @@ impl AudioFeedback {
         let volume_clone = Arc::clone(&volume_val);
 
         let thread = std::thread::spawn(move || {
-            audio_player_thread(shared_clone, running_clone, volume_clone);
+            audio_player_thread(shared_clone, running_clone, volume_clone, sink);
         });
 
         Self {
@@ -209,18 +220,21 @@ fn audio_player_thread(
     shared: Arc<(Mutex<VecDeque<Vec<u8>>>, Condvar)>,
     running: Arc<AtomicBool>,
     volume: Arc<AtomicI32>,
+    custom_sink: Option<AudioSink>,
 ) {
     use std::io::Cursor;
     use std::time::Duration;
 
-    // Try to init rodio output stream
-    let stream_result = rodio::OutputStream::try_default();
-    let (_stream, stream_handle) = match stream_result {
-        Ok(r) => r,
-        Err(e) => {
-            warn!("gh-linux: audio output unavailable: {e}");
-            return;
+    let rodio_output = if custom_sink.is_none() {
+        match rodio::OutputStream::try_default() {
+            Ok(r) => Some(r),
+            Err(e) => {
+                warn!("gh-linux: audio output unavailable: {e}");
+                return;
+            }
         }
+    } else {
+        None
     };
 
     let (lock, cond) = &*shared;
@@ -239,9 +253,16 @@ fn audio_player_thread(
         };
 
         if let Some(wav_data) = wav {
+            if let Some(ref sink_fn) = custom_sink {
+                sink_fn(&wav_data);
+                continue;
+            }
+            let Some((_stream, stream_handle)) = rodio_output.as_ref() else {
+                continue;
+            };
             let cursor = Cursor::new(wav_data);
             if let Ok(source) = rodio::Decoder::new(cursor)
-                && let Ok(sink) = rodio::Sink::try_new(&stream_handle)
+                && let Ok(sink) = rodio::Sink::try_new(stream_handle)
             {
                 let vol = (volume.load(Ordering::Acquire) as f32 / 100.0).clamp(0.0, 1.0);
                 sink.set_volume(vol);

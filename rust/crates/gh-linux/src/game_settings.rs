@@ -33,6 +33,11 @@ pub fn relaunch_current_exe_elevated(_extra_args: &[&str]) -> bool {
     false
 }
 
+/// No-op on Linux — Windows DLL redirection trust policy does not apply.
+pub fn enable_redirection_trust_policy() -> bool {
+    false
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct BorderlessLaunchResult {
     pub ok: bool,

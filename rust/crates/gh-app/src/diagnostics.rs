@@ -2873,7 +2873,7 @@ mod tests {
 
         let mgr = DiagnosticManager::new(
             paths,
-            Arc::new(gh_win32::capture::ScreenCapturer::new(2)) as Arc<dyn FrameCapturer>,
+            Arc::new(gh_platform::capture::ScreenCapturer::new(2)) as Arc<dyn FrameCapturer>,
             None,
             Arc::new(RwLock::new(AppConfig::default())),
             Arc::new(Map::new),
@@ -2917,7 +2917,7 @@ mod tests {
         let (root, paths) = temp_diag_paths("gp_telemetry");
         let mgr = DiagnosticManager::new(
             paths,
-            Arc::new(gh_win32::capture::ScreenCapturer::new(2)) as Arc<dyn FrameCapturer>,
+            Arc::new(gh_platform::capture::ScreenCapturer::new(2)) as Arc<dyn FrameCapturer>,
             None,
             Arc::new(RwLock::new(AppConfig::default())),
             Arc::new(Map::new),

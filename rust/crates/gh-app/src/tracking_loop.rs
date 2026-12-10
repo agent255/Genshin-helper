@@ -3362,7 +3362,7 @@ mod tests {
         use gh_core::ui_layout::compute_ui_layout;
         use gh_cv::minimap_tracker::{HybridMinimapTracker, MinimapTrackerConfig};
         use gh_cv::tile_cache::{LruTerrainTileCache, TileCacheConfig};
-        use gh_win32::wgc_hdr::WgcWindowCaptureOutcome;
+        use gh_platform::wgc_hdr::WgcWindowCaptureOutcome;
         use std::sync::Mutex;
 
         struct GamepadHudCapturer {
@@ -3580,7 +3580,7 @@ mod tests {
         use gh_core::npz::{NpyArray, NpzArchive};
         use gh_cv::image_io::{ImageReadMode, decode_image_bytes};
         use gh_cv::map_state::MapState;
-        use gh_win32::wgc_hdr::WgcWindowCaptureOutcome;
+        use gh_platform::wgc_hdr::WgcWindowCaptureOutcome;
         use std::sync::Mutex;
 
         struct FullMapCapturer {
