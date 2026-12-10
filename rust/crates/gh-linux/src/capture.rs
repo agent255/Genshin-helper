@@ -58,11 +58,28 @@ pub const BROWSER_TITLE_EXCLUDE: [&str; 7] = [
     "terminal",
 ];
 
-pub const GAME_IGNORED_TITLE_SUBSTRINGS: [&str; 4] = [
+pub const GAME_IGNORED_TITLE_SUBSTRINGS: [&str; 8] = [
     "helper",
     "hoyolab sync",
     "visual studio",
     "code",
+    "interactive map",
+    "interactive world map",
+    " - chromium",
+    " - google chrome",
+];
+
+const TERMINAL_CLASSES: [&str; 10] = [
+    "kitty",
+    "alacritty",
+    "wezterm",
+    "foot",
+    "konsole",
+    "gnome-terminal",
+    "ghostty",
+    "terminator",
+    "xterm",
+    "urxvt",
 ];
 
 pub const BROWSER_KEYWORDS: [&str; 10] = [
@@ -241,50 +258,13 @@ impl WindowFinder {
     /// Supports Hyprland IPC (Wayland/XWayland/Gamescope) with X11 fallback.
     pub fn find_game_window(titles: &[&str]) -> Option<isize> {
         if let Some(wins) = hypr_enumerate_clients() {
-            for win in wins {
-                let title_lc = win.title.to_ascii_lowercase();
-                let class_lc = win.class.to_ascii_lowercase();
-                let matches_title = titles
-                    .iter()
-                    .any(|t| title_lc.contains(&t.to_ascii_lowercase()));
-                let is_proton_genshin = class_lc.contains("genshinimpact.exe")
-                    || class_lc.contains("yuanshen.exe");
-                if matches_title || is_proton_genshin {
-                    if GAME_IGNORED_TITLE_SUBSTRINGS
-                        .iter()
-                        .any(|s| title_lc.contains(s))
-                    {
-                        continue;
-                    }
-                    return Some(win.hwnd);
-                }
-            }
-            return None;
+            return select_game_window(&wins, titles);
         }
 
         let conn = get_x11_conn()?;
         let root = default_screen(&conn).root;
         let wins = enumerate_windows(&conn, root).ok()?;
-        for win in wins {
-            let title_lc = win.title.to_ascii_lowercase();
-            let class_lc = win.class.to_ascii_lowercase();
-            let matches_title = titles
-                .iter()
-                .any(|t| title_lc.contains(&t.to_ascii_lowercase()));
-            let is_proton_genshin = class_lc.contains("genshinimpact.exe")
-                || class_lc.contains("yuanshen.exe");
-            if matches_title || is_proton_genshin {
-                // Skip our own helper window
-                if GAME_IGNORED_TITLE_SUBSTRINGS
-                    .iter()
-                    .any(|s| title_lc.contains(s))
-                {
-                    continue;
-                }
-                return Some(win.hwnd);
-            }
-        }
-        None
+        select_game_window(&wins, titles)
     }
 
     /// Alias used by tracking_loop — searches even minimized windows.
@@ -894,4 +874,77 @@ pub fn get_screen_bounds() -> (i32, i32, i32, i32) {
         return (0, 0, scr.width_in_pixels as i32, scr.height_in_pixels as i32);
     }
     (0, 0, 1920, 1080)
+}
+
+fn is_non_game_window(win: &WindowInfo) -> bool {
+    let title_lc = win.title.to_ascii_lowercase();
+    let class_lc = win.class.to_ascii_lowercase();
+    if BROWSER_PROCESS_NAMES.iter().any(|p| class_lc.contains(p))
+        || TERMINAL_CLASSES.iter().any(|t| class_lc.contains(t))
+    {
+        return true;
+    }
+    GAME_IGNORED_TITLE_SUBSTRINGS
+        .iter()
+        .any(|s| title_lc.contains(s))
+        || BROWSER_KEYWORDS.iter().any(|k| title_lc.contains(k))
+}
+
+fn select_game_window(wins: &[WindowInfo], titles: &[&str]) -> Option<isize> {
+    let mut fallback: Option<isize> = None;
+    for win in wins {
+        if is_non_game_window(win) {
+            continue;
+        }
+        let title_lc = win.title.to_ascii_lowercase();
+        let class_lc = win.class.to_ascii_lowercase();
+        let is_exact_exe_class =
+            class_lc.contains("genshinimpact.exe") || class_lc.contains("yuanshen.exe");
+        let is_proton_class = is_exact_exe_class
+            || class_lc == "steam_proton"
+            || class_lc.starts_with("steam_app_")
+            || class_lc.contains("gamescope")
+            || class_lc.contains("wine");
+        let matches_title = titles
+            .iter()
+            .any(|t| title_lc.contains(&t.to_ascii_lowercase()));
+
+        if is_exact_exe_class || (is_proton_class && matches_title) {
+            return Some(win.hwnd);
+        }
+        if matches_title && fallback.is_none() {
+            fallback = Some(win.hwnd);
+        }
+    }
+    fallback
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn select_game_window_skips_browser_map_and_prefers_proton() {
+        let wins = vec![
+            WindowInfo {
+                hwnd: 1,
+                title: "Genshin Impact Interactive World Map - Chromium".into(),
+                class: "chromium".into(),
+                rect: RectI32 { x: 0, y: 0, width: 1920, height: 1080 },
+            },
+            WindowInfo {
+                hwnd: 2,
+                title: "/mnt/games/Genshin-helper - kitty".into(),
+                class: "kitty".into(),
+                rect: RectI32 { x: 0, y: 0, width: 1900, height: 1025 },
+            },
+            WindowInfo {
+                hwnd: 3,
+                title: "Genshin Impact".into(),
+                class: "steam_proton".into(),
+                rect: RectI32 { x: 0, y: 0, width: 1920, height: 1080 },
+            },
+        ];
+        assert_eq!(select_game_window(&wins, &["Genshin Impact"]), Some(3));
+    }
 }
