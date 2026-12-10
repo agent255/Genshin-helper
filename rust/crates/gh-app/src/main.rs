@@ -570,6 +570,10 @@ async fn main() {
             act,
             &hk,
             Arc::new(move || {
+                #[cfg(target_os = "linux")]
+                if !st.suppress_ctx.is_game_foreground() {
+                    return;
+                }
                 if let Some(srec) = st
                     .session_recorder
                     .lock()

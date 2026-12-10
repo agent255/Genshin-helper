@@ -352,12 +352,16 @@ impl HotkeySuppressContext {
         self.radar_hwnd.store(hwnd.unwrap_or(0), Ordering::Release);
     }
 
+    pub fn is_game_foreground(&self) -> bool {
+        let game = self.game_hwnd.load(Ordering::Acquire);
+        game != 0 && WindowFinder::is_window_foreground(game)
+    }
+
     pub fn should_suppress(&self) -> bool {
         if !self.suppress_enabled.load(Ordering::Acquire) {
             return false;
         }
-        let game = self.game_hwnd.load(Ordering::Acquire);
-        if game != 0 && WindowFinder::is_window_foreground(game) {
+        if self.is_game_foreground() {
             return true;
         }
         let hud = self.nav_hud_hwnd.load(Ordering::Acquire);
