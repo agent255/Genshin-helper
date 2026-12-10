@@ -68,6 +68,11 @@ pub fn launch_genshin_borderless(
 /// No-op on Linux — WDA_EXCLUDEFROMCAPTURE is a Windows DWM feature.
 pub fn refresh_exclude_from_capture(_hwnd: isize) {}
 
+/// Stub on Linux — `GetWindowDisplayAffinity` is a Windows DWM API.
+pub fn get_window_display_affinity(_hwnd: isize) -> Option<u32> {
+    None
+}
+
 /// Returns the game executable path by searching for Genshin Impact in common
 /// Proton/Steam library locations.
 pub fn find_genshin_exe() -> Option<std::path::PathBuf> {

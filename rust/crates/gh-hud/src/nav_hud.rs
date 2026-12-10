@@ -5331,7 +5331,7 @@ mod tests {
     use crate::layered::premultiplied_rgba_to_bgra;
     use gh_core::nav_controller::{NavPin, NavRouteMode, NavigationController};
     #[cfg(windows)]
-    use gh_win32::game_settings::get_window_display_affinity;
+    use gh_platform::game_settings::get_window_display_affinity;
     use image::codecs::gif::{GifEncoder, Repeat};
     use image::{Frame, ImageEncoder, codecs::png::PngEncoder};
     #[cfg(windows)]
@@ -7238,7 +7238,6 @@ mod tests {
         }
     }
 
-    #[cfg(windows)]
     #[test]
     fn guide_text_names_the_pin_source_for_third_party_pins() {
         assert_eq!(guide_source_name("107596"), "HoYoLAB");

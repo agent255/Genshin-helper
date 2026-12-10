@@ -49,9 +49,9 @@ impl TrayState {
 pub type MenuAction = Box<dyn Fn(u32) + Send + 'static>;
 
 pub struct TrayIcon {
-    handle: Option<ksni::Handle<GenshinTray>>,
+    handle: Mutex<Option<ksni::Handle<GenshinTray>>>,
     shared: Arc<TrayShared>,
-    _service: Option<ksni::TrayService<GenshinTray>>,
+    thread: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 struct TrayShared {
@@ -175,35 +175,60 @@ impl TrayIcon {
 
         let service = ksni::TrayService::new(tray);
         let handle = service.handle();
-        std::thread::spawn(move || {
-            if let Err(e) = service.run() {
-                warn!("gh-linux: tray service error: {e}");
-            }
-        });
+        let thread = std::thread::Builder::new()
+            .name("gh-linux-tray".into())
+            .spawn(move || {
+                if let Err(e) = service.run() {
+                    warn!("gh-linux: tray service error: {e}");
+                }
+            })
+            .ok();
         Some(Self {
-            handle: Some(handle),
+            handle: Mutex::new(Some(handle)),
             shared,
-            _service: None,
+            thread: Mutex::new(thread),
         })
     }
 
     pub fn set_state(&self, state: TrayState, engine_active: bool) {
         *self.shared.state.lock().unwrap() = state;
         *self.shared.engine_active.lock().unwrap() = engine_active;
-        if let Some(h) = &self.handle {
+        if let Some(h) = self.handle.lock().unwrap().as_ref() {
             h.update(|_| {});
         }
     }
 
     pub fn set_session_recording(&self, active: bool) {
         *self.shared.session_rec_active.lock().unwrap() = active;
-        if let Some(h) = &self.handle {
+        if let Some(h) = self.handle.lock().unwrap().as_ref() {
             h.update(|_| {});
         }
     }
 
     pub fn close(&self) {
-        // ksni handles cleanup automatically on drop
+        if let Ok(mut cb) = self.shared.action_cb.lock() {
+            *cb = None;
+        }
+        if let Some(h) = self.handle.lock().unwrap().take() {
+            h.shutdown();
+        }
+        if let Some(t) = self.thread.lock().unwrap().take()
+            && t.thread().id() != std::thread::current().id()
+        {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+            while !t.is_finished() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            if t.is_finished() {
+                let _ = t.join();
+            }
+        }
+    }
+}
+
+impl Drop for TrayIcon {
+    fn drop(&mut self) {
+        self.close();
     }
 }
 

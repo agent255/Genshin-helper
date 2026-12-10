@@ -942,13 +942,14 @@ dependencies = [
  "thiserror 2.0.21",
  "tiny-skia",
  "wayland-client",
+ "wayland-protocols",
  "wayland-protocols-wlr",
  "windows 0.62.2",
 ]
 
 [[package]]
 name = "gh-linux"
-version = "5.8.0"
+version = "5.8.5"
 dependencies = [
  "evdev",
  "gh-core",
@@ -960,6 +961,7 @@ dependencies = [
  "tokio",
  "tracing",
  "wayland-client",
+ "wayland-protocols",
  "wayland-protocols-wlr",
  "x11rb",
 ]
@@ -983,7 +985,7 @@ dependencies = [
 
 [[package]]
 name = "gh-platform"
-version = "5.8.0"
+version = "5.8.5"
 dependencies = [
  "gh-core",
  "gh-linux",

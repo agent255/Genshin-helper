@@ -27,5 +27,6 @@ rodio.workspace = true
 
 # Wayland native capture (wlroots wlr-screencopy-unstable-v1)
 wayland-client.workspace = true
+wayland-protocols.workspace = true
 wayland-protocols-wlr.workspace = true
 libc.workspace = true

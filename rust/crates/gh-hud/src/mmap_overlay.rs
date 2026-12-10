@@ -1023,7 +1023,7 @@ mod tests {
     #[test]
     fn mmap_overlay_capture_visible_toggles_wda_affinity_cleanly() {
         use crate::layered::{WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
-        use gh_win32::game_settings::get_window_display_affinity;
+        use gh_platform::game_settings::get_window_display_affinity;
 
         let ctrl = MMapOverlayController::new_with_offset((-20_000, -20_000));
         assert!(!ctrl.capture_visible(), "default affinity excludes from capture");

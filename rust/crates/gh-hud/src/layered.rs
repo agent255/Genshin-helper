@@ -19,9 +19,7 @@ use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 #[cfg(windows)]
 use std::sync::{Arc, Condvar, Mutex};
-#[cfg(windows)]
 use std::thread::{self, JoinHandle};
-#[cfg(windows)]
 use std::time::Duration;
 #[cfg(windows)]
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
@@ -1977,7 +1975,7 @@ pub(crate) fn assert_hwnd_offscreen_from_virtual_desktop(hwnd: isize) {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
-    use gh_win32::game_settings::get_window_display_affinity;
+    use gh_platform::game_settings::get_window_display_affinity;
     use std::sync::mpsc;
     use windows::Win32::System::Threading::{
         GR_GDIOBJECTS, GR_USEROBJECTS, GetCurrentProcess, GetGuiResources,

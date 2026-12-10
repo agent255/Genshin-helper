@@ -118,6 +118,12 @@ Launch `GenshinHelper.exe` directly (auto-prompts UAC; pass `--no-elevate` or `G
 
 **Linux (Wayland / X11 + Proton):**
 
+Required system build dependencies (Debian/Ubuntu; install distro equivalents on Arch/Fedora):
+
+```bash
+sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libdbus-1-dev libwayland-dev
+```
+
 ```bash
 cargo build --manifest-path rust/Cargo.toml --release -p gh-app -p gh-host
 ./rust/target/release/GenshinHelper --sync-data

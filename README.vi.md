@@ -118,6 +118,12 @@ Chạy thẳng `GenshinHelper.exe` (tự xin quyền Admin; truyền `--no-eleva
 
 **Linux (Wayland / X11 + Proton):**
 
+Thư viện hệ thống bắt buộc để build (Debian/Ubuntu; cài gói tương ứng trên Arch/Fedora):
+
+```bash
+sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libdbus-1-dev libwayland-dev
+```
+
 ```bash
 cargo build --manifest-path rust/Cargo.toml --release -p gh-app -p gh-host
 ./rust/target/release/GenshinHelper --sync-data

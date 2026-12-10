@@ -2,6 +2,20 @@
 //!
 //! Works on wlroots-based Wayland compositors (Hyprland, Sway, River, Wayfire, Labwc)
 //! with zero user prompts and sub-millisecond region-only SHM copy (`capture_output_region`).
+//!
+//! ## HiDPI / Fractional Scaling
+//! Binds `zxdg_output_manager_v1` (`xdg_output_v1`) alongside `wl_output` so output
+//! positions and dimensions are tracked in **logical** compositor coordinates (falling back
+//! to `mode_size / wl_output.scale` if `xdg_output_manager_v1` is absent). `capture_output_region`
+//! takes logical output-relative coordinates while returning physical pixel buffers.
+//!
+//! ## `Layer::Overlay` Self-Capture Note
+//! Unlike Windows DWM `WDA_EXCLUDEFROMCAPTURE`, `zwlr_screencopy_manager_v1` captures the
+//! composited output including `zwlr_layer_shell_v1` (`Layer::Overlay`) surfaces.
+//! To avoid self-capturing HUD overlays during minimap/OCR recognition:
+//! - Hardware cursor compositing is disabled (`overlay_cursor = 0`).
+//! - HUD overlays (`NavMiniHud` `UnderMinimap` / `RightOfMinimap`) are positioned outside the
+//!   top-left minimap circle, and `MMapOverlay` hides when the in-game map (`M`) is closed.
 
 use gh_core::frame::{FrameBuf, PixelFormat};
 use std::ffi::CString;
@@ -11,6 +25,7 @@ use std::sync::{Mutex, OnceLock};
 use tracing::debug;
 use wayland_client::protocol::{wl_buffer, wl_output, wl_registry, wl_shm, wl_shm_pool};
 use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, delegate_noop};
+use wayland_protocols::xdg::xdg_output::zv1::client::{zxdg_output_manager_v1, zxdg_output_v1};
 use wayland_protocols_wlr::screencopy::v1::client::{
     zwlr_screencopy_frame_v1, zwlr_screencopy_manager_v1,
 };
@@ -19,11 +34,31 @@ use wayland_protocols_wlr::screencopy::v1::client::{
 struct OutputInfo {
     global_name: u32,
     output: wl_output::WlOutput,
+    xdg_output: Option<zxdg_output_v1::ZxdgOutputV1>,
     x: i32,
     y: i32,
-    width: i32,
-    height: i32,
+    mode_width: i32,
+    mode_height: i32,
     scale: i32,
+    logical_x: Option<i32>,
+    logical_y: Option<i32>,
+    logical_width: Option<i32>,
+    logical_height: Option<i32>,
+}
+
+impl OutputInfo {
+    fn logical_bounds(&self) -> (i32, i32, i32, i32) {
+        let lx = self.logical_x.unwrap_or(self.x);
+        let ly = self.logical_y.unwrap_or(self.y);
+        let scale = self.scale.max(1);
+        let lw = self
+            .logical_width
+            .unwrap_or_else(|| (self.mode_width / scale).max(1));
+        let lh = self
+            .logical_height
+            .unwrap_or_else(|| (self.mode_height / scale).max(1));
+        (lx, ly, lw, lh)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +79,7 @@ struct BufferSpec {
 struct WaylandState {
     shm: Option<wl_shm::WlShm>,
     screencopy: Option<zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1>,
+    xdg_output_mgr: Option<zxdg_output_manager_v1::ZxdgOutputManagerV1>,
     outputs: Vec<OutputInfo>,
     // Per-capture transient state
     buffer_spec: Option<BufferSpec>,
@@ -64,6 +100,7 @@ impl WaylandState {
         Self {
             shm: None,
             screencopy: None,
+            xdg_output_mgr: None,
             outputs: Vec::new(),
             buffer_spec: None,
             y_invert: false,
@@ -133,17 +170,41 @@ impl Dispatch<wl_registry::WlRegistry, ()> for WaylandState {
                         ),
                     );
                 }
+                "zxdg_output_manager_v1" => {
+                    let mgr = registry.bind::<zxdg_output_manager_v1::ZxdgOutputManagerV1, _, _>(
+                        name,
+                        version.min(3),
+                        qh,
+                        (),
+                    );
+                    for out in &mut state.outputs {
+                        if out.xdg_output.is_none() {
+                            out.xdg_output =
+                                Some(mgr.get_xdg_output(&out.output, qh, out.global_name));
+                        }
+                    }
+                    state.xdg_output_mgr = Some(mgr);
+                }
                 "wl_output" => {
                     let v = version.min(4);
                     let output = registry.bind::<wl_output::WlOutput, _, _>(name, v, qh, name);
+                    let xdg_output = state
+                        .xdg_output_mgr
+                        .as_ref()
+                        .map(|mgr| mgr.get_xdg_output(&output, qh, name));
                     state.outputs.push(OutputInfo {
                         global_name: name,
                         output,
+                        xdg_output,
                         x: 0,
                         y: 0,
-                        width: 1920,
-                        height: 1080,
+                        mode_width: 1920,
+                        mode_height: 1080,
                         scale: 1,
+                        logical_x: None,
+                        logical_y: None,
+                        logical_width: None,
+                        logical_height: None,
                     });
                 }
                 _ => {}
@@ -180,8 +241,8 @@ impl Dispatch<wl_output::WlOutput, u32> for WaylandState {
                     if let wayland_client::WEnum::Value(f) = flags
                         && f.contains(wl_output::Mode::Current)
                     {
-                        out.width = width;
-                        out.height = height;
+                        out.mode_width = width;
+                        out.mode_height = height;
                     }
                 }
                 wl_output::Event::Scale { factor } => {
@@ -193,9 +254,35 @@ impl Dispatch<wl_output::WlOutput, u32> for WaylandState {
     }
 }
 
+impl Dispatch<zxdg_output_v1::ZxdgOutputV1, u32> for WaylandState {
+    fn event(
+        state: &mut Self,
+        _: &zxdg_output_v1::ZxdgOutputV1,
+        event: zxdg_output_v1::Event,
+        global_name: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let Some(out) = state.outputs.iter_mut().find(|o| o.global_name == *global_name) {
+            match event {
+                zxdg_output_v1::Event::LogicalPosition { x, y } => {
+                    out.logical_x = Some(x);
+                    out.logical_y = Some(y);
+                }
+                zxdg_output_v1::Event::LogicalSize { width, height } => {
+                    out.logical_width = Some(width.max(1));
+                    out.logical_height = Some(height.max(1));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 delegate_noop!(WaylandState: ignore wl_shm::WlShm);
 delegate_noop!(WaylandState: ignore wl_shm_pool::WlShmPool);
 delegate_noop!(WaylandState: ignore wl_buffer::WlBuffer);
+delegate_noop!(WaylandState: ignore zxdg_output_manager_v1::ZxdgOutputManagerV1);
 delegate_noop!(WaylandState: ignore zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1);
 
 impl Dispatch<zwlr_screencopy_frame_v1::ZwlrScreencopyFrameV1, ()> for WaylandState {
@@ -324,7 +411,7 @@ fn get_wayland_capturer() -> Option<&'static Mutex<WaylandCapturerInner>> {
             let mut state = WaylandState::new();
             let _registry = display.get_registry(&qh, ());
 
-            // Roundtrip twice: first for globals, second for wl_output geometry/mode events
+            // Roundtrip twice: first for globals, second for wl_output & xdg_output events.
             if queue.roundtrip(&mut state).is_err() || queue.roundtrip(&mut state).is_err() {
                 return None;
             }
@@ -336,7 +423,11 @@ fn get_wayland_capturer() -> Option<&'static Mutex<WaylandCapturerInner>> {
                 return None;
             }
 
-            Some(Mutex::new(WaylandCapturerInner { _conn: conn, queue, state }))
+            Some(Mutex::new(WaylandCapturerInner {
+                _conn: conn,
+                queue,
+                state,
+            }))
         })
         .as_ref()
 }
@@ -349,12 +440,16 @@ pub fn screen_bounds() -> Option<(i32, i32, i32, i32)> {
     let lock = get_wayland_capturer()?;
     let guard = lock.lock().ok()?;
     let out = guard.state.outputs.first()?;
-    Some((out.x, out.y, out.width, out.height))
+    Some(out.logical_bounds())
 }
 
-/// Captures an absolute-coordinate screen region `(x, y, width, height)` using
+/// Captures an absolute logical-coordinate screen region `(x, y, width, height)` using
 /// `zwlr_screencopy_manager_v1::capture_output_region`, returning `PixelFormat::Bgr8`
 /// or `PixelFormat::Bgra8`.
+///
+/// Note: `zwlr_screencopy_manager_v1` captures the composited output including any visible
+/// `Layer::Overlay` surfaces overlapping `(x, y, width, height)`. Hardware cursor is excluded
+/// (`overlay_cursor = 0`), and `gh-hud` keeps overlays outside the top-left minimap circle.
 pub fn capture_region(
     x: i32,
     y: i32,
@@ -367,23 +462,31 @@ pub fn capture_region(
     }
     let lock = get_wayland_capturer()?;
     let mut guard = lock.lock().ok()?;
-    let WaylandCapturerInner { _conn: _, queue, state } = &mut *guard;
+    let WaylandCapturerInner {
+        _conn: _,
+        queue,
+        state,
+    } = &mut *guard;
 
     let screencopy = state.screencopy.as_ref()?.clone();
-    // Pick output containing (x, y), or fallback to first output
+    // Pick output containing (x, y) in logical compositor space, or fallback to first output.
     let output = state
         .outputs
         .iter()
-        .find(|o| x >= o.x && x < o.x + o.width && y >= o.y && y < o.y + o.height)
+        .find(|o| {
+            let (ox, oy, ow, oh) = o.logical_bounds();
+            x >= ox && x < ox + ow && y >= oy && y < oy + oh
+        })
         .or_else(|| state.outputs.first())?
         .clone();
 
-    let rel_x = x - output.x;
-    let rel_y = y - output.y;
+    let (ox, oy, ow, oh) = output.logical_bounds();
+    let rel_x = x - ox;
+    let rel_y = y - oy;
     let x0 = rel_x.max(0);
     let y0 = rel_y.max(0);
-    let x1 = (rel_x + width).min(output.width);
-    let y1 = (rel_y + height).min(output.height);
+    let x1 = (rel_x + width).min(ow);
+    let y1 = (rel_y + height).min(oh);
     let cw = x1 - x0;
     let ch = y1 - y0;
     if cw <= 0 || ch <= 0 {

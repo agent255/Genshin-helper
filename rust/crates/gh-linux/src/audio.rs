@@ -123,9 +123,10 @@ impl AudioFeedback {
 
         let shared_clone = Arc::clone(&shared);
         let running_clone = Arc::clone(&running);
+        let volume_clone = Arc::clone(&volume_val);
 
         let thread = std::thread::spawn(move || {
-            audio_player_thread(shared_clone, running_clone);
+            audio_player_thread(shared_clone, running_clone, volume_clone);
         });
 
         Self {
@@ -206,9 +207,11 @@ impl Drop for AudioFeedback {
 
 fn audio_player_thread(
     shared: Arc<(Mutex<VecDeque<Vec<u8>>>, Condvar)>,
-    running: Arc<std::sync::atomic::AtomicBool>,
+    running: Arc<AtomicBool>,
+    volume: Arc<AtomicI32>,
 ) {
     use std::io::Cursor;
+    use std::time::Duration;
 
     // Try to init rodio output stream
     let stream_result = rodio::OutputStream::try_default();
@@ -221,14 +224,14 @@ fn audio_player_thread(
     };
 
     let (lock, cond) = &*shared;
-    while running.load(std::sync::atomic::Ordering::SeqCst) {
+    while running.load(Ordering::Acquire) {
         let wav = {
             let mut q = lock.lock().unwrap();
             loop {
                 if let Some(w) = q.pop_front() {
                     break Some(w);
                 }
-                if !running.load(std::sync::atomic::Ordering::SeqCst) {
+                if !running.load(Ordering::Acquire) {
                     break None;
                 }
                 q = cond.wait(q).unwrap();
@@ -237,12 +240,23 @@ fn audio_player_thread(
 
         if let Some(wav_data) = wav {
             let cursor = Cursor::new(wav_data);
-            if let Ok(source) = rodio::Decoder::new(cursor) {
-                let _ = stream_handle.play_raw(
-                    rodio::source::SamplesConverter::new(source),
-                );
-                // Brief sleep to let it play (non-blocking rodio)
-                std::thread::sleep(std::time::Duration::from_millis(300));
+            if let Ok(source) = rodio::Decoder::new(cursor)
+                && let Ok(sink) = rodio::Sink::try_new(&stream_handle)
+            {
+                let vol = (volume.load(Ordering::Acquire) as f32 / 100.0).clamp(0.0, 1.0);
+                sink.set_volume(vol);
+                sink.append(source);
+                // Wait for playback completion while remaining interruptible on `close()`.
+                while running.load(Ordering::Acquire) && !sink.empty() {
+                    let guard = lock.lock().unwrap();
+                    if !running.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let _ = cond.wait_timeout(guard, Duration::from_millis(15));
+                }
+                if !running.load(Ordering::Acquire) {
+                    sink.stop();
+                }
             }
         }
     }

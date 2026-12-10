@@ -26,6 +26,7 @@ features = [
 
 [target.'cfg(target_os = "linux")'.dependencies]
 wayland-client.workspace = true
+wayland-protocols.workspace = true
 wayland-protocols-wlr.workspace = true
 libc.workspace = true
 

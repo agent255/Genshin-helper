@@ -13,6 +13,8 @@ pub mod capture;
 #[cfg(target_os = "linux")]
 pub mod game_settings;
 #[cfg(target_os = "linux")]
+pub mod gamepad;
+#[cfg(target_os = "linux")]
 pub mod hotkey;
 #[cfg(target_os = "linux")]
 pub mod hotkey_conflicts;
